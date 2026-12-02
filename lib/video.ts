@@ -1,3 +1,4 @@
+import { experimental_generateVideo as generateVideo } from 'ai'
 import { getEvent } from './event-settings'
 import { put } from '@vercel/blob'
 import { getAnimalById, updateAnimal } from '@/lib/db'
@@ -11,6 +12,15 @@ export type GenerateResult =
   | { status: 'already-done'; videoUrl: string }
   | { status: 'already-running' }
   | { status: 'not-found' }
+
+export function isVideoGenerationConfigured(): boolean {
+  return Boolean(
+    process.env.XAI_API_KEY?.trim() ||
+      process.env.AI_GATEWAY_API_KEY?.trim() ||
+      process.env.VERCEL_OIDC_TOKEN?.trim() ||
+      process.env.VERCEL === '1',
+  )
+}
 
 export async function generateAndSaveVideo(opts: {
   animalId: string
@@ -31,19 +41,25 @@ export async function generateAndSaveVideo(opts: {
       return { status: 'already-done', videoUrl: existing.video_url }
     }
 
-    const apiKey = process.env.XAI_API_KEY
-    if (!apiKey) throw new Error('XAI_API_KEY is not set')
+    const apiKey = process.env.XAI_API_KEY?.trim()
+    const hasGateway = Boolean(
+      process.env.AI_GATEWAY_API_KEY?.trim() ||
+        process.env.VERCEL_OIDC_TOKEN?.trim() ||
+        process.env.VERCEL === '1',
+    )
 
-    const dataUrl = await toDataUrl(opts.imageUrl, opts.imageBytes)
-    const requestId = await startVideoGeneration(apiKey, dataUrl, event.videoPrompt)
-    const remoteVideoUrl = await pollForVideo(apiKey, requestId)
-
-    const videoRes = await fetchWithRetry(remoteVideoUrl)
-    if (!videoRes.ok) {
-      throw new Error(`Failed to download generated video: ${videoRes.status}`)
+    if (!apiKey && !hasGateway) {
+      throw new Error('Neither XAI_API_KEY nor AI_GATEWAY_API_KEY is set')
     }
 
-    const videoBuffer = await videoRes.arrayBuffer()
+    const videoBuffer = await generateVideoBuffer({
+      apiKey,
+      hasGateway,
+      imageUrl: opts.imageUrl,
+      imageBytes: opts.imageBytes,
+      prompt: event.videoPrompt,
+    })
+
     const stored = await put(`events/${event.slug}/animals/${opts.animalId}/video.mp4`, videoBuffer, {
       access: 'public',
       token: process.env.PARTY_ANIMAL_BLOB_READ_WRITE_TOKEN,
@@ -60,6 +76,112 @@ export async function generateAndSaveVideo(opts: {
   } finally {
     inflight.delete(opts.animalId)
   }
+}
+
+async function generateVideoBuffer(opts: {
+  apiKey?: string
+  hasGateway: boolean
+  imageUrl: string
+  imageBytes?: ArrayBuffer | Uint8Array
+  prompt: string
+}): Promise<Buffer | ArrayBuffer> {
+  let directInitError: unknown = null
+
+  if (opts.apiKey) {
+    let requestId: string | null = null
+    try {
+      const dataUrl = await toDataUrl(opts.imageUrl, opts.imageBytes)
+      requestId = await startVideoGeneration(opts.apiKey, dataUrl, opts.prompt)
+    } catch (err) {
+      directInitError = err
+      if (!opts.hasGateway) throw err
+      console.warn('[generateAndSaveVideo] direct xAI init failed, falling back to Vercel AI Gateway', {
+        error: err instanceof Error ? err.message : 'unknown',
+      })
+    }
+
+    if (requestId) {
+      const remoteVideoUrl = await pollForVideo(opts.apiKey, requestId)
+      const videoRes = await fetchWithRetry(remoteVideoUrl)
+      if (!videoRes.ok) {
+        throw new Error(`Failed to download generated video: ${videoRes.status}`)
+      }
+      return await videoRes.arrayBuffer()
+    }
+  }
+
+  if (opts.hasGateway) {
+    return await generateWithAiGateway(opts.imageUrl, opts.imageBytes, opts.prompt)
+  }
+
+  throw directInitError instanceof Error
+    ? directInitError
+    : new Error('Video generation failed')
+}
+
+async function generateWithAiGateway(
+  imageUrl: string,
+  imageBytes: ArrayBuffer | Uint8Array | undefined,
+  prompt: string,
+): Promise<Buffer> {
+  const customModel = process.env.XAI_VIDEO_MODEL?.trim()
+  const normalizedCustom = customModel
+    ? customModel.includes('/')
+      ? customModel
+      : `spacexai/${customModel}`
+    : undefined
+  const models = unique([
+    normalizedCustom,
+    'spacexai/grok-imagine-video',
+    'spacexai/grok-imagine-video-1.5',
+  ])
+
+  const imageInput =
+    imageBytes && imageBytes.byteLength > 0
+      ? new Uint8Array(imageBytes)
+      : imageUrl
+
+  let lastError: unknown = new Error('AI Gateway video generation failed')
+
+  for (const model of models) {
+    try {
+      console.log('[generateAndSaveVideo] gateway starting', { model })
+      const result = await generateVideo({
+        model,
+        prompt: {
+          image: imageInput,
+          text: prompt,
+        },
+        duration: 5,
+        providerOptions: {
+          xai: {
+            resolution: '480p',
+            pollIntervalMs: 5000,
+            pollTimeoutMs: 240000,
+          },
+        },
+      })
+      const video = result.video ?? result.videos[0]
+      if (!video?.uint8Array?.byteLength) {
+        throw new Error('AI Gateway returned an empty video')
+      }
+      console.log('[generateAndSaveVideo] gateway ready', {
+        model,
+        bytes: video.uint8Array.byteLength,
+      })
+      return Buffer.from(video.uint8Array)
+    } catch (err) {
+      lastError = err
+      console.warn('[generateAndSaveVideo] gateway attempt failed', {
+        model,
+        error: err instanceof Error ? err.message : 'unknown',
+      })
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('AI Gateway video generation failed')
 }
 
 async function toDataUrl(

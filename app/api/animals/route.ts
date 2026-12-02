@@ -2,7 +2,7 @@ import { getEvent } from '@/lib/event-settings'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { put } from '@vercel/blob'
 import { createAnimal, getAllAnimals } from '@/lib/db'
-import { generateAndSaveVideo } from '@/lib/video'
+import { generateAndSaveVideo, isVideoGenerationConfigured } from '@/lib/video'
 import { v4 as uuidv4 } from 'uuid'
 
 export const maxDuration = 300
@@ -56,18 +56,24 @@ export async function POST(request: NextRequest) {
       image_url: imageBlob.url,
     })
 
-    const imageBytes = imageBuffer.slice(0)
-    after(() =>
-      generateAndSaveVideo({
-        animalId: animal.id,
-        imageUrl: imageBlob.url,
-        imageBytes,
-      }).catch((err) => {
-        console.error('[generateAndSaveVideo]', animal.id, err)
-      }),
-    )
+    const animationConfigured = isVideoGenerationConfigured()
+    if (animationConfigured) {
+      const imageBytes = imageBuffer.slice(0)
+      after(() =>
+        generateAndSaveVideo({
+          animalId: animal.id,
+          imageUrl: imageBlob.url,
+          imageBytes,
+        }).catch((err) => {
+          console.error('[generateAndSaveVideo]', animal.id, err)
+        }),
+      )
+    }
 
-    return NextResponse.json(animal, { status: 201 })
+    return NextResponse.json(
+      { ...animal, animationConfigured },
+      { status: 201 },
+    )
   } catch (err) {
     console.error('[POST /api/animals]', err)
     return NextResponse.json({ error: 'Submission failed' }, { status: 500 })

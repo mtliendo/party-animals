@@ -22,7 +22,7 @@ const ExcalidrawWrapper = dynamic(
 type SubmitState =
   | { type: "idle" }
   | { type: "submitting" }
-  | { type: "success" }
+  | { type: "success"; animalId: string | null; animationConfigured: boolean }
   | { type: "error"; message: string };
 
 export default function DrawClient({ isAdmin }: { isAdmin: boolean }) {
@@ -143,7 +143,16 @@ export default function DrawClient({ isAdmin }: { isAdmin: boolean }) {
         throw new Error(data.error ?? "Submission failed. Please try again.");
       }
 
-      setState({ type: "success" });
+      const created = (await res.json().catch(() => ({}))) as {
+        id?: string;
+        animationConfigured?: boolean;
+      };
+
+      setState({
+        type: "success",
+        animalId: typeof created.id === "string" ? created.id : null,
+        animationConfigured: created.animationConfigured !== false,
+      });
     } catch (err) {
       setState({
         type: "error",
@@ -153,7 +162,13 @@ export default function DrawClient({ isAdmin }: { isAdmin: boolean }) {
   }
 
   if (state.type === "success") {
-    return <SuccessScreen githubHandle={githubHandle} />;
+    return (
+      <SuccessScreen
+        githubHandle={githubHandle}
+        animalId={state.animalId}
+        animationConfigured={state.animationConfigured}
+      />
+    );
   }
 
   return (
@@ -166,12 +181,12 @@ export default function DrawClient({ isAdmin }: { isAdmin: boolean }) {
           </Link>
           {isAdmin && (
             <>
-              <Link href="/settings" className="draw-nav-link">
+              <a href="/settings" className="draw-nav-link">
                 Settings
-              </Link>
-              <Link href="/auth/logout" className="draw-nav-link">
+              </a>
+              <a href="/auth/logout" className="draw-nav-link">
                 Logout
-              </Link>
+              </a>
             </>
           )}
         </div>
@@ -275,64 +290,107 @@ function CanvasLoader() {
   );
 }
 
-const PIPELINE_STEPS = [
-  {
-    icon: "🗄️",
-    label: "Saving your drawing",
-    detail: "Storing the original on the wall",
-    color: "var(--electric-purple)",
-    durationMs: 1200,
-  },
-  {
-    icon: "🎬",
-    label: "Animating with Grok AI",
-    detail: "Turning your sketch into a video in the background",
-    color: "var(--hot-pink)",
-    durationMs: 2200,
-  },
-  {
-    icon: "🐾",
-    label: "Hitting The Wall",
-    detail: "Your animal is live — no sign-in required",
-    color: "var(--neon-cyan)",
-    durationMs: 1400,
-  },
-];
+type StepStatus = "done" | "running" | "fallback";
 
-function SuccessScreen({ githubHandle }: { githubHandle: string }) {
-  const [activeStep, setActiveStep] = useState(0);
-  const [doneSteps, setDoneSteps] = useState<Set<number>>(new Set());
-  const [allDone, setAllDone] = useState(false);
+function SuccessScreen({
+  githubHandle,
+  animalId,
+  animationConfigured,
+}: {
+  githubHandle: string;
+  animalId: string | null;
+  animationConfigured: boolean;
+}) {
+  const [animationStatus, setAnimationStatus] = useState<StepStatus>(
+    animationConfigured ? "running" : "fallback",
+  );
 
   useEffect(() => {
-    let current = 0;
+    if (!animationConfigured || !animalId) return;
     let cancelled = false;
+    const startedAt = Date.now();
+    const POLL_MS = 3000;
+    const FALLBACK_AFTER_MS = 3 * 60 * 1000;
 
-    function advance() {
-      if (cancelled) return;
-      if (current >= PIPELINE_STEPS.length) {
-        setAllDone(true);
-        return;
+    async function checkAnimation() {
+      try {
+        const res = await fetch("/api/animals", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const list = (await res.json()) as Array<{
+          id?: string;
+          video_url?: string | null;
+        }>;
+        const match = Array.isArray(list)
+          ? list.find((a) => a.id === animalId)
+          : undefined;
+        if (match?.video_url) {
+          setAnimationStatus("done");
+          return;
+        }
+        if (Date.now() - startedAt > FALLBACK_AFTER_MS) {
+          setAnimationStatus("fallback");
+        }
+      } catch {
+        // ignore transient polling errors
       }
-      setActiveStep(current);
-      const step = current;
-      const duration = PIPELINE_STEPS[step].durationMs;
-      setTimeout(() => {
-        if (cancelled) return;
-        setDoneSteps((prev) => new Set([...prev, step]));
-        current += 1;
-        setTimeout(advance, 300);
-      }, duration);
     }
 
-    advance();
+    const interval = window.setInterval(() => {
+      void checkAnimation();
+    }, POLL_MS);
+    void checkAnimation();
 
-    return () => { cancelled = true; };
-  }, []);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [animalId, animationConfigured]);
 
-  const progressPct = allDone
-    ? 100
-    : Math.round((doneSteps.size / PIPELINE_STEPS.length) * 100);
+  const steps: Array<{
+    icon: string;
+    label: string;
+    detail: string;
+    color: string;
+    status: StepStatus;
+    badge: string;
+  }> = [
+    {
+      icon: "🗄️",
+      label: "Saving your drawing",
+      detail: "Storing the original on the wall",
+      color: "var(--electric-purple)",
+      status: "done",
+      badge: "Done",
+    },
+    {
+      icon: "🎬",
+      label: "Animating with Grok AI",
+      detail:
+        animationStatus === "done"
+          ? "Your AI animation is ready on the wall"
+          : animationStatus === "fallback"
+            ? "AI video unavailable here — showing your original drawing"
+            : "Turning your sketch into a video in the background",
+      color: "var(--hot-pink)",
+      status: animationStatus,
+      badge:
+        animationStatus === "done"
+          ? "Done"
+          : animationStatus === "fallback"
+            ? "Original only"
+            : "In progress",
+    },
+    {
+      icon: "🐾",
+      label: "Hitting The Wall",
+      detail: "Your animal is live — no sign-in required",
+      color: "var(--neon-cyan)",
+      status: "done",
+      badge: "Done",
+    },
+  ];
+
+  const progressPct = animationStatus === "running" ? 67 : 100;
 
   return (
     <div
@@ -342,25 +400,23 @@ function SuccessScreen({ githubHandle }: { githubHandle: string }) {
       <div className="max-w-xl w-full flex flex-col items-center gap-8">
         {/* Header */}
         <div className="flex flex-col items-center gap-3">
-          <div className="text-7xl">{allDone ? "🎉" : "⚙️"}</div>
+          <div className="text-7xl">🎉</div>
           <h1
             className="text-5xl tracking-wide leading-none"
             style={{ fontFamily: "var(--font-bangers)" }}
           >
             <span className="gradient-text glow-pink">ANIMAL</span>
             <br />
-            <span style={{ color: "var(--neon-cyan)" }}>
-              {allDone ? "UNLEASHED!" : "IN THE WORKS…"}
-            </span>
+            <span style={{ color: "var(--neon-cyan)" }}>UNLEASHED!</span>
           </h1>
           <p className="text-base" style={{ color: "var(--text-muted)" }}>
-            {allDone ? (
-              <>
-                <span style={{ color: "var(--neon-cyan)" }}>@{githubHandle}</span>&apos;s animal is on the wall. Animation keeps cooking in the background.
-              </>
-            ) : (
-              "Your drawing is in. AI is bringing it to life."
-            )}
+            <span style={{ color: "var(--neon-cyan)" }}>@{githubHandle}</span>
+            &apos;s animal is on the wall.{" "}
+            {animationStatus === "done"
+              ? "AI animation is ready to watch."
+              : animationStatus === "fallback"
+                ? "Showing the original drawing (AI video is not configured)."
+                : "Animation keeps cooking in the background."}
           </p>
         </div>
 
@@ -389,10 +445,10 @@ function SuccessScreen({ githubHandle }: { githubHandle: string }) {
 
         {/* Step list */}
         <div className="w-full flex flex-col gap-3">
-          {PIPELINE_STEPS.map((step, i) => {
-            const isDone = doneSteps.has(i);
-            const isActive = activeStep === i && !isDone;
-            const isPending = !isDone && !isActive;
+          {steps.map((step, i) => {
+            const isDone = step.status === "done";
+            const isRunning = step.status === "running";
+            const isFallback = step.status === "fallback";
 
             return (
               <div
@@ -401,18 +457,17 @@ function SuccessScreen({ githubHandle }: { githubHandle: string }) {
                 style={{
                   background: isDone
                     ? "rgba(255,255,255,0.04)"
-                    : isActive
-                    ? `rgba(${step.color === "var(--hot-pink)" ? "255,45,120" : step.color === "var(--electric-purple)" ? "176,38,255" : step.color === "var(--neon-cyan)" ? "0,245,255" : "255,215,0"},0.08)`
-                    : "rgba(255,255,255,0.02)",
+                    : isRunning
+                      ? "rgba(255,45,120,0.08)"
+                      : "rgba(255,215,0,0.06)",
                   border: `1px solid ${
                     isDone
                       ? "rgba(255,255,255,0.08)"
-                      : isActive
-                      ? step.color
-                      : "rgba(255,255,255,0.06)"
+                      : isRunning
+                        ? step.color
+                        : "rgba(255,215,0,0.3)"
                   }`,
-                  opacity: isPending ? 0.4 : 1,
-                  boxShadow: isActive ? `0 0 16px -4px ${step.color}` : "none",
+                  boxShadow: isRunning ? `0 0 16px -4px ${step.color}` : "none",
                 }}
               >
                 {/* Icon / spinner / check */}
@@ -421,17 +476,17 @@ function SuccessScreen({ githubHandle }: { githubHandle: string }) {
                   style={{
                     background: isDone
                       ? "rgba(255,255,255,0.06)"
-                      : isActive
-                      ? `${step.color}22`
-                      : "transparent",
+                      : isRunning
+                        ? `${step.color}22`
+                        : "rgba(255,215,0,0.12)",
                   }}
                 >
                   {isDone ? (
                     <span style={{ color: "var(--neon-cyan)", fontSize: "1.1rem" }}>✓</span>
-                  ) : isActive ? (
+                  ) : isRunning ? (
                     <span className="animate-spin inline-block" style={{ fontSize: "1rem" }}>⟳</span>
                   ) : (
-                    <span style={{ fontSize: "1.1rem" }}>{step.icon}</span>
+                    <span style={{ color: "var(--gold)", fontSize: "1.1rem" }}>•</span>
                   )}
                 </div>
 
@@ -442,58 +497,52 @@ function SuccessScreen({ githubHandle }: { githubHandle: string }) {
                     style={{
                       color: isDone
                         ? "var(--text-muted)"
-                        : isActive
-                        ? step.color
-                        : "var(--text-muted)",
+                        : isRunning
+                          ? step.color
+                          : "var(--gold)",
                     }}
                   >
                     {step.label}
                   </p>
-                  <p className="text-xs mt-0.5" style={{ color: "rgba(255,255,255,0.3)" }}>
+                  <p className="text-xs mt-0.5" style={{ color: "rgba(255,255,255,0.45)" }}>
                     {step.detail}
                   </p>
                 </div>
 
                 {/* Status badge */}
                 <div className="shrink-0">
-                  {isDone ? (
-                    <span
-                      className="text-xs font-bold tracking-widest uppercase px-2 py-1 rounded-lg"
-                      style={{
-                        background: "rgba(0,245,255,0.1)",
-                        color: "var(--neon-cyan)",
-                      }}
-                    >
-                      Done
-                    </span>
-                  ) : isActive ? (
-                    <span
-                      className="text-xs font-bold tracking-widest uppercase px-2 py-1 rounded-lg"
-                      style={{
-                        background: `${step.color}22`,
-                        color: step.color,
-                      }}
-                    >
-                      Running
-                    </span>
-                  ) : null}
+                  <span
+                    className="text-xs font-bold tracking-widest uppercase px-2 py-1 rounded-lg"
+                    style={{
+                      background: isDone
+                        ? "rgba(0,245,255,0.1)"
+                        : isRunning
+                          ? `${step.color}22`
+                          : "rgba(255,215,0,0.15)",
+                      color: isDone
+                        ? "var(--neon-cyan)"
+                        : isRunning
+                          ? step.color
+                          : "var(--gold)",
+                    }}
+                  >
+                    {step.badge}
+                  </span>
                 </div>
               </div>
             );
           })}
         </div>
 
-        {/* CTA — only show when done */}
-        {allDone && (
-          <div className="flex gap-4 pt-2">
-            <Link href="/wall" className="btn-primary">
-              See The Wall 🐾
-            </Link>
-            <Link href="/draw" className="btn-secondary">
-              Draw Another
-            </Link>
-          </div>
-        )}
+        {/* CTA */}
+        <div className="flex gap-4 pt-2">
+          <Link href="/wall" className="btn-primary">
+            See The Wall 🐾
+          </Link>
+          <Link href="/draw" className="btn-secondary">
+            Draw Another
+          </Link>
+        </div>
       </div>
     </div>
   );
