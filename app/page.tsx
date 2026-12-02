@@ -30,20 +30,20 @@ export default async function Home() {
           </Link>
           {isAdmin ? (
             <>
-              <Link
+              <a
                 href='/settings'
                 className='text-sm hover:text-white transition-colors'
                 style={{ color: 'var(--text-muted)' }}
               >
                 Settings
-              </Link>
-              <Link
+              </a>
+              <a
                 href='/auth/logout'
                 className='text-sm hover:text-white transition-colors'
                 style={{ color: 'var(--text-muted)' }}
               >
                 Logout
-              </Link>
+              </a>
             </>
           ) : (
             <a

@@ -148,20 +148,20 @@ export default function WallClient({
           </span>
           {isAdmin && (
             <>
-              <Link
+              <a
                 href="/settings"
                 className="text-sm hover:text-white transition-colors"
                 style={{ color: "var(--text-muted)" }}
               >
                 Settings
-              </Link>
-              <Link
+              </a>
+              <a
                 href="/auth/logout"
                 className="text-sm hover:text-white transition-colors"
                 style={{ color: "var(--text-muted)" }}
               >
                 Logout
-              </Link>
+              </a>
             </>
           )}
           <Link href="/draw" className="btn-primary text-sm py-2 px-5">

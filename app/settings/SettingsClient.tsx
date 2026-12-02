@@ -82,13 +82,13 @@ export default function SettingsClient({
           >
             The Wall
           </Link>
-          <Link
+          <a
             href='/auth/logout'
             className='text-sm hover:text-white transition-colors'
             style={{ color: 'var(--text-muted)' }}
           >
             Logout
-          </Link>
+          </a>
         </div>
       </nav>
 

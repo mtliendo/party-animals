@@ -166,12 +166,12 @@ export default function DrawClient({ isAdmin }: { isAdmin: boolean }) {
           </Link>
           {isAdmin && (
             <>
-              <Link href="/settings" className="draw-nav-link">
+              <a href="/settings" className="draw-nav-link">
                 Settings
-              </Link>
-              <Link href="/auth/logout" className="draw-nav-link">
+              </a>
+              <a href="/auth/logout" className="draw-nav-link">
                 Logout
-              </Link>
+              </a>
             </>
           )}
         </div>
