@@ -35,7 +35,8 @@ export async function generateAndSaveVideo(opts: {
     const apiKey = process.env.XAI_API_KEY?.trim()
     const hasGateway = Boolean(
       process.env.AI_GATEWAY_API_KEY?.trim() ||
-        process.env.VERCEL_OIDC_TOKEN?.trim(),
+        process.env.VERCEL_OIDC_TOKEN?.trim() ||
+        process.env.VERCEL === '1',
     )
 
     if (!apiKey && !hasGateway) {
@@ -75,24 +76,28 @@ async function generateVideoBuffer(opts: {
   imageBytes?: ArrayBuffer | Uint8Array
   prompt: string
 }): Promise<Buffer | ArrayBuffer> {
-  let directError: unknown = null
+  let directInitError: unknown = null
 
   if (opts.apiKey) {
+    let requestId: string | null = null
     try {
       const dataUrl = await toDataUrl(opts.imageUrl, opts.imageBytes)
-      const requestId = await startVideoGeneration(opts.apiKey, dataUrl, opts.prompt)
+      requestId = await startVideoGeneration(opts.apiKey, dataUrl, opts.prompt)
+    } catch (err) {
+      directInitError = err
+      if (!opts.hasGateway) throw err
+      console.warn('[generateAndSaveVideo] direct xAI init failed, falling back to Vercel AI Gateway', {
+        error: err instanceof Error ? err.message : 'unknown',
+      })
+    }
+
+    if (requestId) {
       const remoteVideoUrl = await pollForVideo(opts.apiKey, requestId)
       const videoRes = await fetchWithRetry(remoteVideoUrl)
       if (!videoRes.ok) {
         throw new Error(`Failed to download generated video: ${videoRes.status}`)
       }
       return await videoRes.arrayBuffer()
-    } catch (err) {
-      directError = err
-      if (!opts.hasGateway) throw err
-      console.warn('[generateAndSaveVideo] direct xAI failed, falling back to Vercel AI Gateway', {
-        error: err instanceof Error ? err.message : 'unknown',
-      })
     }
   }
 
@@ -100,8 +105,8 @@ async function generateVideoBuffer(opts: {
     return await generateWithAiGateway(opts.imageUrl, opts.imageBytes, opts.prompt)
   }
 
-  throw directError instanceof Error
-    ? directError
+  throw directInitError instanceof Error
+    ? directInitError
     : new Error('Video generation failed')
 }
 
