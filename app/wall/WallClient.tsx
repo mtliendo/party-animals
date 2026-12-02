@@ -50,6 +50,27 @@ async function fetchWallAnimals(): Promise<Animal[] | null> {
   return data as Animal[];
 }
 
+const WALL_CACHE_KEY = "party-animals:wall-cache";
+
+function readCachedWallAnimals(): Animal[] {
+  try {
+    const raw = window.sessionStorage.getItem(WALL_CACHE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Animal[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedWallAnimals(list: Animal[]) {
+  try {
+    window.sessionStorage.setItem(WALL_CACHE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export default function WallClient({
   animals: initialAnimals,
   isAdmin,
@@ -62,15 +83,33 @@ export default function WallClient({
   const [animals, setAnimals] = useState<Animal[]>(initialAnimals);
   const [selected, setSelected] = useState<Animal | null>(null);
 
+  useEffect(() => {
+    if (initialAnimals.length > 0) {
+      setAnimals((current) => mergeWallAnimals(current, initialAnimals));
+      writeCachedWallAnimals(initialAnimals);
+    } else {
+      const cached = readCachedWallAnimals();
+      if (cached.length > 0) {
+        setAnimals((current) => (current.length > 0 ? current : cached));
+      }
+    }
+  }, [initialAnimals]);
+
   const closeModal = useCallback(() => setSelected(null), []);
   const removeAnimal = useCallback((id: string) => {
-    setAnimals((current) => current.filter((a) => a.id !== id));
+    setAnimals((current) => {
+      const next = current.filter((a) => a.id !== id);
+      writeCachedWallAnimals(next);
+      return next;
+    });
     setSelected((current) => (current?.id === id ? null : current));
   }, []);
   const updateAnimal = useCallback((updated: Animal) => {
-    setAnimals((current) =>
-      current.map((animal) => (animal.id === updated.id ? updated : animal))
-    );
+    setAnimals((current) => {
+      const next = current.map((animal) => (animal.id === updated.id ? updated : animal));
+      writeCachedWallAnimals(next);
+      return next;
+    });
     setSelected((current) => (current?.id === updated.id ? updated : current));
   }, []);
 
@@ -106,6 +145,7 @@ export default function WallClient({
       try {
         const fresh = await fetchWallAnimals();
         if (!fresh) return;
+        writeCachedWallAnimals(fresh);
         setAnimals((current) => mergeWallAnimals(current, fresh));
         setSelected((current) => {
           if (!current) return current;

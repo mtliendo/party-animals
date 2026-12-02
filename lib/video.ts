@@ -13,6 +13,15 @@ export type GenerateResult =
   | { status: 'already-running' }
   | { status: 'not-found' }
 
+export function isVideoGenerationConfigured(): boolean {
+  return Boolean(
+    process.env.XAI_API_KEY?.trim() ||
+      process.env.AI_GATEWAY_API_KEY?.trim() ||
+      process.env.VERCEL_OIDC_TOKEN?.trim() ||
+      process.env.VERCEL === '1',
+  )
+}
+
 export async function generateAndSaveVideo(opts: {
   animalId: string
   imageUrl: string
