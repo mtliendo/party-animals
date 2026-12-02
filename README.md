@@ -48,7 +48,7 @@ All event defaults live in `lib/event.ts`; only public branding/links are passed
 | `EVENT_DESCRIPTION` | Derived from brand; metadata description |
 | `EVENT_SITE_URL` | Origin; falls back to `APP_BASE_URL`, then `https://party-animals-xi.vercel.app`; derives `/draw` and `/wall` |
 | `NEXT_PUBLIC_WALL_URL` | Optional legacy override for issue wall links |
-| `GITHUB_ISSUE_REPO` | `focusotter/party-animals-gallery` |
+| `GITHUB_ISSUE_REPO` | `mtliendo/party-animals-gallery` |
 | `EVENT_ISSUE_LABEL` | `ai-world-fair` |
 | `EVENT_VIDEO_PROMPT` | Original fun/bouncy animation prompt (see `.env.example`) |
 | `DATABASE_URL` | Required Neon Postgres URL |

@@ -23,7 +23,7 @@ describe('event configuration', () => {
       siteName: 'Auth0 ❤️ AIE', tagline: 'AI Engineer · San Francisco',
       drawUrl: 'https://party-animals-xi.vercel.app/draw',
       wallUrl: 'https://party-animals-xi.vercel.app/wall',
-      issueRepo: 'focusotter/party-animals-gallery', issueLabel: 'ai-world-fair',
+      issueRepo: 'mtliendo/party-animals-gallery', issueLabel: 'ai-world-fair',
       connection: 'github', adminLogins: 'mtliendo,focusotter',
       adminEmailDomain: 'focusotter.com',
     })

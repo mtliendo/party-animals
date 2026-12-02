@@ -64,7 +64,7 @@ export function getEventConfig(env: Record<string, string | undefined> = process
     description: env.EVENT_DESCRIPTION ?? `${siteName}. Draw your animal, AI brings it to life, and the wall never forgets.`,
     drawUrl: `${siteUrl}/draw`,
     wallUrl: env.NEXT_PUBLIC_WALL_URL ?? `${siteUrl}/wall`,
-    issueRepo: env.GITHUB_ISSUE_REPO ?? 'focusotter/party-animals-gallery',
+    issueRepo: env.GITHUB_ISSUE_REPO ?? 'mtliendo/party-animals-gallery',
     issueLabel: env.EVENT_ISSUE_LABEL ?? 'ai-world-fair',
     connection: env.AUTH0_TOKEN_VAULT_CONNECTION ?? 'github',
     loginConnection: env.AUTH0_LOGIN_CONNECTION?.trim() ?? env.AUTH0_TOKEN_VAULT_CONNECTION ?? 'github',
