@@ -81,7 +81,9 @@ export function ExcalidrawWrapper({ excalidrawAPI, onStableScene }: Props) {
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null)
   const lastTouchRef = useRef<TouchPoint | null>(null)
   const onStableSceneRef = useRef(onStableScene)
-  onStableSceneRef.current = onStableScene
+  useEffect(() => {
+    onStableSceneRef.current = onStableScene
+  }, [onStableScene])
 
   const handleAPI = useCallback(
     (api: ExcalidrawImperativeAPI) => {

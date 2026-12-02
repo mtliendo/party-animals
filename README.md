@@ -9,9 +9,21 @@ Draw an animal, bring it to life with AI, and curate a public wall. Approved ani
 - Set `GITHUB_ISSUE_REPO` and `EVENT_ISSUE_LABEL`. The posting account needs permission to create issues in that repository.
 - Replace **all** `ADMIN_*` defaults with your organizers (or empty strings to disable grants). These are independent, additive grants, including legacy display-name matching; prefer exact logins/emails and disable name matching for stricter access.
 - Provision Neon and Vercel Blob; set `DATABASE_URL`, `PARTY_ANIMAL_BLOB_READ_WRITE_TOKEN`, and `XAI_API_KEY`.
-- Configure Auth0 credentials, `AUTH0_SECRET`, and `APP_BASE_URL`. Allow the deployment's `/auth/callback` URL and logout origin in Auth0. Configure a GitHub-backed connection with Token Vault/connected accounts and refresh tokens, setting `AUTH0_TOKEN_VAULT_CONNECTION` if its name differs from `github`.
+- Configure Auth0 credentials, `AUTH0_SECRET`, and `APP_BASE_URL` using the Auth0 Dashboard steps below.
 - Optionally run `pnpm db:setup` against your intended database. The app also creates/migrates its schema on its first database operation. The DB role needs table/index creation and alteration privileges.
 - Redeploy after environment changes, then log in and connect GitHub on `/settings`. Submit on `/draw`, review on `/wall`, and approve posting as an admin.
+
+### Auth0 Dashboard setup
+
+1. **Applications → Applications → Create Application** → name `Party Animals`, type **Regular Web Application**.
+2. **Application URLs** (Settings / URLs tab):
+   - **Allowed Callback URLs:** `http://localhost:3000/auth/callback` plus your production and preview `https://<host>/auth/callback` URLs.
+   - **Allowed Logout URLs** and **Allowed Web Origins:** `http://localhost:3000` plus your production and preview `https://<host>` origins.
+3. **Advanced Settings → Grant Types:** enable **Authorization Code**, **Refresh Token**, and **Token Vault** (`urn:auth0:params:oauth:grant-type:token-exchange:federated-connection-access-token`); disable unused defaults (**Implicit**, **Client Credentials**, **Password**).
+4. **APIs → Auth0 My Account API:** activate the API, then under the application's **API Access → User-delegated Access**, grant `create:me:connected_accounts`.
+5. **Refresh Token Expiration & MRRT:** enable expiring idle/maximum lifetimes, keep **Refresh Token Rotation** off, and add **Auth0 My Account API** (`create:me:connected_accounts`) to the **Multi-Resource Refresh Token** policy.
+6. **Authentication → Social → GitHub (`github`):** configure a GitHub App (for Token Vault refresh tokens) with `public_repo`, `read:user`, and `user:email`, enable **Connected Accounts for Token Vault**, and set `AUTH0_TOKEN_VAULT_CONNECTION` if using a different connection name. If using a GitHub OAuth App instead, deploy `auth0/actions/copy-github-idp-token.js` in the Post-Login flow.
+7. **Application → Connections:** enable only `github` and (for email/password admin previews) `Username-Password-Authentication`; disable unrelated tenant connections.
 
 Login and Token Vault can use different Auth0 connections. `AUTH0_LOGIN_CONNECTION` defaults to `AUTH0_TOKEN_VAULT_CONNECTION` (`github`), preserving the GitHub login flow. For an email/password-only preview client, set `AUTH0_LOGIN_CONNECTION=Username-Password-Authentication` (or an empty string for Universal Login to choose). Leave `AUTH0_TOKEN_VAULT_CONNECTION=github` for GitHub Connect/posting. Preview `APP_BASE_URL` must match the exact hostname used to sign in and call the API; register its `/auth/callback` with the Auth0 client. Session cookies are host-only by default: logging in on another deployment URL does not authenticate the branch alias.
 

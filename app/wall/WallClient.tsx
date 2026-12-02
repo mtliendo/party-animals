@@ -84,7 +84,9 @@ export default function WallClient({
 
   const kickedRef = useRef(new Set<string>());
   const animalsRef = useRef(animals);
-  animalsRef.current = animals;
+  useEffect(() => {
+    animalsRef.current = animals;
+  }, [animals]);
 
   useEffect(() => {
     function kickPending(list: Animal[]) {
